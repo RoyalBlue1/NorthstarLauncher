@@ -3,6 +3,7 @@
 #include "squirrel/squirrel.h"
 #include "server/r2server.h"
 #include "util/utils.h"
+#include "engine/usermessage.h"
 
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
@@ -10,24 +11,7 @@
 
 class CServerGameDLL;
 
-class CRecipientFilter
-{
-	char unknown[58];
-};
-
 CServerGameDLL* g_pServerGameDLL;
-
-void(__fastcall* CRecipientFilter__Construct)(CRecipientFilter* self);
-void(__fastcall* CRecipientFilter__Destruct)(CRecipientFilter* self);
-void(__fastcall* CRecipientFilter__AddAllPlayers)(CRecipientFilter* self);
-void(__fastcall* CRecipientFilter__AddRecipient)(CRecipientFilter* self, const CBasePlayer* player);
-void(__fastcall* CRecipientFilter__MakeReliable)(CRecipientFilter* self);
-
-void(__fastcall* UserMessageBegin)(CRecipientFilter* filter, const char* messagename);
-void(__fastcall* MessageEnd)();
-void(__fastcall* MessageWriteByte)(int iValue);
-void(__fastcall* MessageWriteString)(const char* sz);
-void(__fastcall* MessageWriteBool)(bool bValue);
 
 bool bShouldCallSayTextHook = false;
 
@@ -87,26 +71,13 @@ void ChatBroadcastMessage(int fromPlayerIndex, int toPlayerIndex, const char* te
 	// Anonymous custom messages use playerId=0, non-anonymous ones use a player ID with the first bit set
 	unsigned int fromPlayerId = fromPlayerIndex < 0 ? 0 : ((fromPlayerIndex + 1) | CUSTOM_MESSAGE_INDEX_BIT);
 
-	CRecipientFilter filter;
-	CRecipientFilter__Construct(&filter);
-	if (toPlayer == NULL)
-	{
-		CRecipientFilter__AddAllPlayers(&filter);
-	}
-	else
-	{
-		CRecipientFilter__AddRecipient(&filter, toPlayer);
-	}
-	CRecipientFilter__MakeReliable(&filter);
-
-	UserMessageBegin(&filter, "SayText");
-	MessageWriteByte(fromPlayerId);
-	MessageWriteString(sendText);
-	MessageWriteBool(isTeam);
-	MessageWriteBool(isDead);
-	MessageEnd();
-
-	CRecipientFilter__Destruct(&filter);
+	UserMessageSender message{toPlayer};
+	message.StartMessage("SayText");
+	message.WriteByte(fromPlayerId);
+	message.WriteString(sendText);
+	message.WriteBool(isTeam);
+	message.WriteBool(isDead);
+	message.EndMessage();
 }
 
 ADD_SQFUNC("void", NSSendMessage, "int playerIndex, string text, bool isTeam", "", ScriptContext::SERVER)
@@ -150,20 +121,9 @@ ON_DLL_LOAD("engine.dll", EngineServerChatHooks, (CModule module))
 	g_pServerGameDLL = module.Offset(0x13F0AA98).RCast<CServerGameDLL*>();
 }
 
-ON_DLL_LOAD_RELIESON("server.dll", ServerChatHooks, ServerSquirrel, (CModule module))
+ON_DLL_LOAD_RELIESON("server.dll", ServerChatHooks, (ServerSquirrel,ServerUserMessage), (CModule module))
 {
 	o_pCServerGameDLL__OnReceivedSayTextMessage = module.Offset(0x1595C0).RCast<decltype(o_pCServerGameDLL__OnReceivedSayTextMessage)>();
 	HookAttach(&(PVOID&)o_pCServerGameDLL__OnReceivedSayTextMessage, (PVOID)h_CServerGameDLL__OnReceivedSayTextMessage);
 
-	CRecipientFilter__Construct = module.Offset(0x1E9440).RCast<void(__fastcall*)(CRecipientFilter*)>();
-	CRecipientFilter__Destruct = module.Offset(0x1E9700).RCast<void(__fastcall*)(CRecipientFilter*)>();
-	CRecipientFilter__AddAllPlayers = module.Offset(0x1E9940).RCast<void(__fastcall*)(CRecipientFilter*)>();
-	CRecipientFilter__AddRecipient = module.Offset(0x1E9B30).RCast<void(__fastcall*)(CRecipientFilter*, const CBasePlayer*)>();
-	CRecipientFilter__MakeReliable = module.Offset(0x1EA4E0).RCast<void(__fastcall*)(CRecipientFilter*)>();
-
-	UserMessageBegin = module.Offset(0x15C520).RCast<void(__fastcall*)(CRecipientFilter*, const char*)>();
-	MessageEnd = module.Offset(0x158880).RCast<void(__fastcall*)()>();
-	MessageWriteByte = module.Offset(0x158A90).RCast<void(__fastcall*)(int)>();
-	MessageWriteString = module.Offset(0x158D00).RCast<void(__fastcall*)(const char*)>();
-	MessageWriteBool = module.Offset(0x158A00).RCast<void(__fastcall*)(bool)>();
 }
